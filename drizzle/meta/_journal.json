@@ -43,6 +43,13 @@
       "when": 1777911130988,
       "tag": "0005_api_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787411652669,
+      "tag": "0006_faulty_greymalkin",
+      "breakpoints": true
     }
   ]
 }

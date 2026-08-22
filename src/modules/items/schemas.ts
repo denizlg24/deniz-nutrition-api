@@ -94,15 +94,7 @@ export const searchQuerySchema = t.Object({
   minScore: t.Optional(t.Numeric({ minimum: 0 })),
 });
 
-export const scanItemSchema = t.Object({
-  imageBase64: t.Optional(t.String({ minLength: 1 })),
-  imageUrl: t.Optional(t.String({ minLength: 1 })),
-  mimeType: t.Optional(t.String({ minLength: 1 })),
-  lang: t.Optional(t.Union(supportedLanguages.map((lang) => t.Literal(lang)))),
-});
-
 export type NutritionPayload = Static<typeof nutritionPayloadSchema>;
 export type CreateItemInput = Static<typeof createItemSchema>;
 export type UpdateItemInput = Static<typeof updateItemSchema>;
 export type SearchItemsQuery = Static<typeof searchQuerySchema>;
-export type ScanItemInput = Static<typeof scanItemSchema>;

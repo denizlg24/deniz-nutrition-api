@@ -18,7 +18,18 @@ class FakeSearchClient implements MeilisearchSearchClient {
   }
 }
 
-const database = {} as Database;
+const database = {
+  select: () => ({
+    from: () => ({
+      where: async () => [
+        {
+          id: "3df21ba2-94ef-44fc-aed6-3593bb9ca001",
+          iconKey: "dairy-002",
+        },
+      ],
+    }),
+  }),
+} as unknown as Database;
 
 describe("ItemsRepository search", () => {
   it("queries Meilisearch and maps hits to item search results", async () => {
@@ -29,6 +40,7 @@ describe("ItemsRepository search", () => {
         barcode: "0123456789",
         name: "Greek Yogurt",
         brand: "Deniz Foods",
+        iconKey: "other-001",
         servingLabel: "100 g",
         caloriesPerServing: 59,
         proteinPerServing: 10,
@@ -73,6 +85,7 @@ describe("ItemsRepository search", () => {
         barcode: "0123456789",
         name: "Greek Yogurt",
         brand: "Deniz Foods",
+        iconKey: "dairy-002",
         servingLabel: "100 g",
         caloriesPerServing: 59,
         proteinPerServing: 10,

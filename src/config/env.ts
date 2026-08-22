@@ -46,7 +46,6 @@ export const env = {
     DEFAULT_MEILISEARCH_TIMEOUT_MS,
   ),
   nodeEnv: readString("NODE_ENV") ?? "development",
-  ocrServiceUrl: readString("OCR_SERVICE_URL"),
   rateLimitMax: readNumber("RATE_LIMIT_MAX", DEFAULT_RATE_LIMIT_MAX),
   rateLimitWindowMs: readNumber(
     "RATE_LIMIT_WINDOW_MS",

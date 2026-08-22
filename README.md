@@ -2,12 +2,13 @@
 
 Type-safe nutrition data API built with Bun, Elysia, Drizzle ORM, PostgreSQL, Meilisearch, and Redis-backed rate limiting.
 
-The API serves searchable food item summaries, barcode lookup, full nutrition data, and contribution endpoints for manually entered or OCR-extracted nutrition labels.
+The API serves searchable food item summaries, barcode lookup, full nutrition data, and contribution endpoints for manually entered food data.
 
 ## Features
 
 - Fast item search by name and/or brand through Meilisearch.
 - Barcode and item ID lookup.
+- Reusable food icons with per-item icon assignment.
 - Full nutrition data storage with quick item summaries derived from nutrition payloads.
 - Redis-backed fixed-window rate limiting.
 - Database-backed API keys for trusted clients that should bypass rate limits.
@@ -59,7 +60,6 @@ NODE_ENV=development
 LOG_LEVEL=info
 RATE_LIMIT_MAX=120
 RATE_LIMIT_WINDOW_MS=60000
-OCR_SERVICE_URL=
 ```
 
 When using Docker Compose, `DATABASE_URL` is read from your `.env` file and `REDIS_URL` is set to the Compose Redis service automatically.
@@ -88,8 +88,24 @@ The API listens on `http://localhost:3000` by default.
 
 OpenAPI documentation is available at:
 
-- Scalar UI: `http://localhost:3000/openapi`
-- Raw OpenAPI JSON: `http://localhost:3000/openapi/json`
+- Scalar UI: `http://localhost:3000/docs`
+- Raw OpenAPI JSON: `http://localhost:3000/docs/json`
+
+## Pi Cloud Deployment
+
+Production runs on Pi Cloud from the included Docker image. Apply database migrations against the production `DATABASE_URL` before rolling out an image that expects a newer schema:
+
+```bash
+bun run db:migrate
+bun run icons:import
+bun run icons:assign -- --dry-run
+bun run icons:assign
+docker compose up -d --build
+```
+
+The dry run reports the proposed icon counts without changing items. Review it before running the write pass. The import and assignment commands are idempotent, so they can safely be rerun when assets or matching rules change.
+
+PostgreSQL remains the source of truth. Redis stores rate-limit state and Meilisearch provides ranking; neither replaces the database.
 
 ## Docker Compose
 
@@ -121,6 +137,9 @@ bun run api-key:generate -- --name local-client # Create an API key
 bun run import:openfoodfacts # Import OpenFoodFacts TSV export
 bun run import:usda    # Import USDA FoodData Central JSON files
 bun run import:usda:legacy # Import USDA SR Legacy JSON data
+bun run icons:process -- crop # Crop screenshot icon grids
+bun run icons:import    # Store each processed icon once in PostgreSQL
+bun run icons:assign -- --dry-run # Preview regex icon assignment
 bun run start          # Start API
 bun run typecheck      # Type-check the project
 bun run test           # Run unit tests
@@ -218,12 +237,18 @@ Useful options:
 
 The default checkpoint path is `.import-state/openfoodfacts-import-checkpoint.json`, which is ignored by Git.
 
+## Food Icons
+
+Each item stores an `iconKey`; the corresponding PNG base64 is stored once in `food_icons`. This avoids duplicating the same image across many item rows. Existing and newly inserted items default to `other-001`.
+
+The screenshot workflow supports continued grids, optional connected-background removal, deterministic cell splitting, database import, and prioritized regex assignment. See [Food icon processing](docs/food-icons.md) for the complete workflow.
+
 ## API Overview
 
 OpenAPI:
 
-- `GET /openapi`
-- `GET /openapi/json`
+- `GET /docs`
+- `GET /docs/json`
 
 Health and readiness:
 
@@ -239,8 +264,11 @@ Items:
 - `POST /items`
 - `PUT /items/{id}`
 - `PUT /items/{id}/nutrition`
-- `POST /items/scan`
-- `POST /items/scan/confirm`
+
+Food icons:
+
+- `GET /food-icons`
+- `GET /food-icons/{key}`
 
 Item create requests accept core item identity plus a required `nutrition` payload. The item summary fields are calculated from that nutrition payload and refreshed whenever nutrition data is updated.
 

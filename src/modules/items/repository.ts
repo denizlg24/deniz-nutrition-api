@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import type { MeilisearchSearchClient } from "../../infra/meilisearch";
 import { ApiError } from "../../shared/errors";
 import {
+  defaultFoodIconKey,
   items,
   nutritionData,
   type Item,
@@ -19,6 +20,7 @@ export type ItemSummary = Pick<
   | "barcode"
   | "name"
   | "brand"
+  | "iconKey"
   | "servingLabel"
   | "caloriesPerServing"
   | "proteinPerServing"
@@ -47,6 +49,7 @@ const itemSummarySelect = {
   barcode: items.barcode,
   name: items.name,
   brand: items.brand,
+  iconKey: items.iconKey,
   servingLabel: items.servingLabel,
   caloriesPerServing: items.caloriesPerServing,
   proteinPerServing: items.proteinPerServing,
@@ -71,6 +74,8 @@ const searchableAttributes = [
   "barcode",
   "name",
   "brand",
+  "iconKey",
+  "icon_key",
   "servingLabel",
   "serving_label",
   "caloriesPerServing",
@@ -191,6 +196,8 @@ const toItemSearchResult = (hit: MeilisearchItemHit): ItemSearchResult => {
     barcode: readRequiredString(hit, "barcode"),
     name: readRequiredString(hit, "name"),
     brand: readNullableString(hit, "brand"),
+    iconKey:
+      readNullableString(hit, "iconKey", "icon_key") ?? defaultFoodIconKey,
     servingLabel: readRequiredString(hit, "servingLabel", "serving_label"),
     caloriesPerServing: readRequiredNumber(
       hit,
@@ -237,9 +244,24 @@ export class ItemsRepository {
       showRankingScore: true,
     });
 
-    return response.hits
+    const results = response.hits
       .map(toItemSearchResult)
       .filter((item) => item.score >= minScore);
+
+    if (results.length === 0) return results;
+
+    const iconRows = await this.database
+      .select({ id: items.id, iconKey: items.iconKey })
+      .from(items)
+      .where(inArray(items.id, results.map((item) => item.id)));
+    const iconKeysByItemId = new Map(
+      iconRows.map((item) => [item.id, item.iconKey]),
+    );
+
+    return results.map((item) => ({
+      ...item,
+      iconKey: iconKeysByItemId.get(item.id) ?? item.iconKey,
+    }));
   }
 
   async findById(id: string): Promise<ItemSummary | undefined> {

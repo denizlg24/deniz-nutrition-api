@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 
 import type {
   NewItem,
@@ -6,18 +6,13 @@ import type {
   NutritionData,
   SupportedLanguage,
 } from "../../db/schema";
-import { ApiError } from "../../shared/errors";
 import type {
   ItemSearchInput,
   ItemSearchResult,
   ItemSummary,
   ItemSummaryInput,
 } from "./repository";
-import {
-  ItemsService,
-  OcrService,
-  type ItemsRepositoryPort,
-} from "./service";
+import { ItemsService, type ItemsRepositoryPort } from "./service";
 import type {
   CreateItemInput,
   NutritionPayload,
@@ -29,6 +24,7 @@ const baseItem = {
   barcode: "0123456789",
   name: "Greek Yogurt",
   brand: "Deniz Foods",
+  iconKey: "other-001",
   servingLabel: "100 g",
   caloriesPerServing: 59,
   proteinPerServing: 10,
@@ -127,17 +123,6 @@ const createInput = {
   brand: "Deniz Foods",
   nutrition: nutritionPayload,
 } satisfies CreateItemInput;
-
-const originalFetch = globalThis.fetch;
-
-const mockFetch = (response: Response): typeof fetch =>
-  Object.assign(async () => response, {
-    preconnect: originalFetch.preconnect,
-  });
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
 
 describe("ItemsService", () => {
   it("delegates search with default language and minimum score", async () => {
@@ -337,72 +322,6 @@ describe("ItemsService", () => {
     await expect(service.getNutrition(baseItem.id)).rejects.toMatchObject({
       code: "NUTRITION_NOT_FOUND",
       statusCode: 404,
-    });
-  });
-});
-
-describe("OcrService", () => {
-  it("requires an image payload", async () => {
-    const service = new OcrService("http://ocr.local");
-
-    await expect(service.scan({})).rejects.toMatchObject({
-      code: "SCAN_IMAGE_REQUIRED",
-      statusCode: 400,
-    });
-  });
-
-  it("requires an OCR provider URL", async () => {
-    const service = new OcrService();
-
-    await expect(service.scan({ imageUrl: "https://example.test/label.jpg" }))
-      .rejects.toMatchObject({
-        code: "OCR_NOT_CONFIGURED",
-        statusCode: 501,
-      });
-  });
-
-  it("parses a valid OCR provider payload", async () => {
-    const service = new OcrService("http://ocr.local");
-    globalThis.fetch = mockFetch(
-      new Response(JSON.stringify(createInput), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-
-    await expect(service.scan({ imageBase64: "Zm9v" })).resolves.toEqual(
-      createInput,
-    );
-  });
-
-  it("rejects invalid OCR provider payloads", async () => {
-    const service = new OcrService("http://ocr.local");
-    globalThis.fetch = mockFetch(
-      new Response(JSON.stringify({ barcode: "missing-fields" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-
-    const error = await service
-      .scan({ imageBase64: "Zm9v" })
-      .catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({
-      code: "OCR_PROVIDER_INVALID_RESPONSE",
-      statusCode: 502,
-    });
-  });
-
-  it("maps OCR provider failures to an API error", async () => {
-    const service = new OcrService("http://ocr.local");
-    globalThis.fetch = mockFetch(new Response("bad gateway", { status: 502 }));
-
-    await expect(service.scan({ imageBase64: "Zm9v" })).rejects.toMatchObject({
-      code: "OCR_PROVIDER_FAILED",
-      statusCode: 502,
-      details: { status: 502 },
     });
   });
 });

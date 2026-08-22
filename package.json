@@ -9,6 +9,9 @@
     "import:openfoodfacts": "bun run scripts/import-openfoodfacts.ts",
     "import:usda": "bun run scripts/import-usda.ts",
     "import:usda:legacy": "bun run scripts/import-usda.ts -- --source legacy",
+    "icons:process": "bun run scripts/process-food-icons.ts",
+    "icons:import": "bun run scripts/import-food-icons.ts",
+    "icons:assign": "bun run scripts/assign-food-icons.ts",
     "start": "bun run src/index.ts",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
@@ -26,6 +29,7 @@
     "@types/pg": "^8.20.0",
     "bun-types": "latest",
     "drizzle-kit": "^0.31.10",
+    "sharp": "^0.34.3",
     "typescript": "^6.0.3"
   },
   "module": "src/index.js"

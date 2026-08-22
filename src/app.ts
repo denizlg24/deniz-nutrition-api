@@ -8,6 +8,7 @@ import { env } from "./config/env";
 import { RedisRateLimiter, getClientIdentifier } from "./middleware/rate-limit";
 import { hasValidApiKey } from "./modules/api-keys/auth";
 import { itemsRoutes } from "./modules/items/routes";
+import { foodIconsRoutes } from "./modules/food-icons/routes";
 import { serveFrontend } from "./frontend/static";
 import { ApiError, isApiError, toError } from "./shared/errors";
 import { fail, ok } from "./shared/http";
@@ -31,7 +32,13 @@ const shouldSkipRateLimit = (request: Request) => {
     return true;
   }
 
-  return !pathname.startsWith("/api/") && !pathname.startsWith("/items/");
+  return (
+    !pathname.startsWith("/api/") &&
+    pathname !== "/items" &&
+    !pathname.startsWith("/items/") &&
+    pathname !== "/food-icons" &&
+    !pathname.startsWith("/food-icons/")
+  );
 };
 
 const getErrorResponse = (error: unknown, code?: unknown) => {
@@ -101,7 +108,11 @@ export const app = new Elysia()
             {
               name: "Items",
               description:
-                "Search, lookup, create, update, scan, and nutrition endpoints.",
+                "Search, lookup, create, update, and nutrition endpoints.",
+            },
+            {
+              name: "Food icons",
+              description: "Reusable food icon assets referenced by items.",
             },
           ],
         },
@@ -224,8 +235,9 @@ export const app = new Elysia()
         tags: ["System"],
       },
     })
-    .group("/api", (api) => api.use(itemsRoutes))
+    .group("/api", (api) => api.use(itemsRoutes).use(foodIconsRoutes))
     .use(itemsRoutes)
+    .use(foodIconsRoutes)
     .get("*", ({ request }) => serveFrontend(request))
     .onAfterHandle(({ request, set }) => {
       const context = getRequestContext(request);

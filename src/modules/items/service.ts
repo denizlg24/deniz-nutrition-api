@@ -1,5 +1,3 @@
-import { Value } from "@sinclair/typebox/value";
-
 import type {
   NewItem,
   NewNutritionData,
@@ -10,10 +8,8 @@ import { ApiError } from "../../shared/errors";
 import type {
   CreateItemInput,
   NutritionPayload,
-  ScanItemInput,
   UpdateItemInput,
 } from "./schemas";
-import { createItemSchema } from "./schemas";
 import type {
   ItemSearchInput,
   ItemSearchResult,
@@ -251,54 +247,4 @@ export interface ItemsRepositoryPort {
     input: Omit<NewNutritionData, "itemId">,
     summary: ItemSummaryInput,
   ): Promise<unknown>;
-}
-
-export class OcrService {
-  constructor(private readonly serviceUrl?: string) {}
-
-  async scan(input: ScanItemInput): Promise<CreateItemInput> {
-    if (!input.imageBase64 && !input.imageUrl) {
-      throw new ApiError(
-        400,
-        "SCAN_IMAGE_REQUIRED",
-        "Provide imageBase64 or imageUrl",
-      );
-    }
-
-    if (!this.serviceUrl) {
-      throw new ApiError(
-        501,
-        "OCR_NOT_CONFIGURED",
-        "OCR provider is not configured",
-      );
-    }
-
-    const response = await fetch(this.serviceUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(input),
-    });
-
-    if (!response.ok) {
-      throw new ApiError(
-        502,
-        "OCR_PROVIDER_FAILED",
-        "OCR provider request failed",
-        { status: response.status },
-      );
-    }
-
-    try {
-      return Value.Parse(createItemSchema, await response.json());
-    } catch (error) {
-      throw new ApiError(
-        502,
-        "OCR_PROVIDER_INVALID_RESPONSE",
-        "OCR provider returned an invalid item payload",
-        error instanceof Error ? error.message : undefined,
-      );
-    }
-  }
 }

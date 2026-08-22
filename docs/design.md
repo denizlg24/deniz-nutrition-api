@@ -2,7 +2,7 @@
 
 ## Goal
 
-This system will serve clients with various nutrition data. Users will be able to request nutrition data via text search or barcode lookup. Users will also be able to contribute to the database through image recognition of nutrition labels or by manually entering data.
+This system serves clients with nutrition data. Users can request nutrition data by text search or barcode lookup and contribute manually entered data.
 
 ---
 
@@ -29,11 +29,25 @@ The lightweight, searchable representation of a food product.
 | `barcode` | text | Primary key |
 | `name` | text | Product name |
 | `brand` | text | Optional |
+| `icon_key` | text | Foreign key → `food_icons.key`; defaults to `other-001` |
 | `serving_label` | text | Human-readable serving description (e.g. "1 cup") |
 | `calories_per_serving` | numeric | |
 | `protein_per_serving` | numeric | |
 | `carbs_per_serving` | numeric | |
 | `fat_per_serving` | numeric | |
+
+---
+
+### `food_icons`
+
+Stores each reusable image once. Item rows reference the asset by key rather than duplicating base64 data.
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | text | Primary key, e.g. `other-001` |
+| `food_group` | text | Source tab/group |
+| `media_type` | text | Defaults to `image/png` |
+| `image_base64` | text | Raw base64 without the data-URL prefix |
 
 ---
 
@@ -143,6 +157,7 @@ Item search is served by Meilisearch using the `deniz-nutrition-api_foods` index
 - `q` and `brand` are combined into a Meilisearch query string.
 - The caller may still provide an optional `lang` parameter for API compatibility.
 - `rank` and `score` are derived from Meilisearch's ranking score.
+- Icon keys are refreshed from PostgreSQL after ranking so assignments do not depend on Meilisearch reindex timing.
 
 ---
 
@@ -164,5 +179,10 @@ Item search is served by Meilisearch using the `deniz-nutrition-api_foods` index
 | `POST` | `/items` | Manually create a new item with nutrition data |
 | `PUT` | `/items/{id}` | Update an existing item's core fields |
 | `PUT` | `/items/{id}/nutrition` | Update full nutrition data for an item |
-| `POST` | `/items/scan` | Submit a nutrition label image for OCR processing; returns a prefilled item payload for confirmation |
-| `POST` | `/items/scan/confirm` | Confirm and persist the OCR-extracted nutrition data |
+
+### Food Icons
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/food-icons` | List reusable icon metadata |
+| `GET` | `/food-icons/{key}` | Get one icon as raw base64 and a data URL |

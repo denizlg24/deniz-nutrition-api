@@ -20,6 +20,8 @@ export const supportedLanguages = [
 
 export type SupportedLanguage = (typeof supportedLanguages)[number];
 
+export const defaultFoodIconKey = "other-001";
+
 const tsvector = customType<{ data: string; driverData: string }>({
   dataType() {
     return "tsvector";
@@ -34,6 +36,23 @@ const nutrient = (name: string) =>
 const requiredAmount = (name: string) =>
   numeric(name, { precision: 12, scale: 3, mode: "number" }).notNull();
 
+export const foodIcons = pgTable(
+  "food_icons",
+  {
+    key: text("key").primaryKey(),
+    foodGroup: text("food_group").notNull(),
+    mediaType: text("media_type").notNull().default("image/png"),
+    imageBase64: text("image_base64").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("food_icons_food_group_idx").on(table.foodGroup)],
+);
+
 export const items = pgTable(
   "items",
   {
@@ -41,6 +60,10 @@ export const items = pgTable(
     barcode: text("barcode").notNull(),
     name: text("name").notNull(),
     brand: text("brand"),
+    iconKey: text("icon_key")
+      .notNull()
+      .default(defaultFoodIconKey)
+      .references(() => foodIcons.key),
     servingLabel: text("serving_label").notNull(),
     caloriesPerServing: requiredAmount("calories_per_serving").default(0),
     proteinPerServing: requiredAmount("protein_per_serving").default(0),
@@ -214,6 +237,8 @@ export const apiKeys = pgTable(
 
 export type Item = typeof items.$inferSelect;
 export type NewItem = typeof items.$inferInsert;
+export type FoodIcon = typeof foodIcons.$inferSelect;
+export type NewFoodIcon = typeof foodIcons.$inferInsert;
 export type NutritionData = typeof nutritionData.$inferSelect;
 export type NewNutritionData = typeof nutritionData.$inferInsert;
 export type ApiKey = typeof apiKeys.$inferSelect;

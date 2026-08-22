@@ -1,19 +1,17 @@
 import { Elysia } from "elysia";
 
 import { db } from "../../db/client";
-import { env } from "../../config/env";
 import { meilisearch } from "../../infra/meilisearch";
 import { getRequestContext } from "../../shared/request-context";
 import { fail, ok } from "../../shared/http";
 import { isApiError } from "../../shared/errors";
 import { ItemsRepository } from "./repository";
-import { ItemsService, OcrService } from "./service";
+import { ItemsService } from "./service";
 import {
   barcodeParamsSchema,
   createItemSchema,
   itemIdParamsSchema,
   nutritionPayloadSchema,
-  scanItemSchema,
   searchQuerySchema,
   updateItemSchema,
 } from "./schemas";
@@ -42,7 +40,6 @@ const toApiErrorResponse = (error: unknown, request: Request, set: {
 
 const repository = new ItemsRepository(db, meilisearch);
 const service = new ItemsService(repository);
-const ocrService = new OcrService(env.ocrServiceUrl);
 
 export const itemsRoutes = new Elysia({ prefix: "/items" })
   .get(
@@ -159,36 +156,6 @@ export const itemsRoutes = new Elysia({ prefix: "/items" })
         summary: "Update item nutrition",
         description:
           "Upserts full nutrition data and refreshes the quick item summary in one transaction.",
-        tags: ["Items"],
-      },
-    },
-  )
-  .post(
-    "/scan",
-    async ({ body, request }) =>
-      ok(await ocrService.scan(body), getRequestId(request)),
-    {
-      body: scanItemSchema,
-      detail: {
-        summary: "Scan nutrition label",
-        description:
-          "Submits a nutrition label image to the configured OCR provider and returns a prefilled item payload.",
-        tags: ["Items"],
-      },
-    },
-  )
-  .post(
-    "/scan/confirm",
-    async ({ body, request, set }) => {
-      set.status = 201;
-      return ok(await service.create(body), getRequestId(request));
-    },
-    {
-      body: createItemSchema,
-      detail: {
-        summary: "Confirm scanned item",
-        description:
-          "Persists an OCR-extracted payload after client confirmation.",
         tags: ["Items"],
       },
     },
