@@ -69,6 +69,7 @@ export const createItemSchema = t.Object({
   barcode: t.String({ minLength: 1, maxLength: 128 }),
   name: t.String({ minLength: 1 }),
   brand: t.Optional(t.Union([t.String(), t.Null()])),
+  iconKey: t.Optional(t.String({ minLength: 1, maxLength: 128 })),
   nutrition: nutritionPayloadSchema,
 });
 
@@ -76,6 +77,7 @@ export const updateItemSchema = t.Object({
   barcode: t.Optional(t.String({ minLength: 1, maxLength: 128 })),
   name: t.Optional(t.String({ minLength: 1 })),
   brand: t.Optional(t.Union([t.String(), t.Null()])),
+  iconKey: t.Optional(t.String({ minLength: 1, maxLength: 128 })),
 });
 
 export const itemIdParamsSchema = t.Object({

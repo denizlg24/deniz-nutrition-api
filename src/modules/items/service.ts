@@ -112,6 +112,7 @@ const normalizeItem = (input: CreateItemInput): NewItem => ({
   barcode: input.barcode,
   name: input.name,
   brand: input.brand ?? null,
+  ...(input.iconKey ? { iconKey: input.iconKey } : {}),
   ...deriveItemNutritionSummary(input.nutrition),
 });
 
@@ -121,6 +122,7 @@ const normalizeItemUpdate = (input: UpdateItemInput): Partial<NewItem> => {
   if (input.barcode !== undefined) update.barcode = input.barcode;
   if (input.name !== undefined) update.name = input.name;
   if (input.brand !== undefined) update.brand = input.brand;
+  if (input.iconKey !== undefined) update.iconKey = input.iconKey;
 
   return update;
 };

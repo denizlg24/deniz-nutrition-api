@@ -121,6 +121,7 @@ const createInput = {
   barcode: "0123456789",
   name: "Greek Yogurt",
   brand: "Deniz Foods",
+  iconKey: "dairy-and-eggs-002",
   nutrition: nutritionPayload,
 } satisfies CreateItemInput;
 
@@ -208,6 +209,7 @@ describe("ItemsService", () => {
       barcode: "0123456789",
       name: "Greek Yogurt",
       brand: "Deniz Foods",
+      iconKey: "dairy-and-eggs-002",
       servingLabel: "100 g",
       caloriesPerServing: 59,
       proteinPerServing: 10,
@@ -246,6 +248,7 @@ describe("ItemsService", () => {
     const input = {
       name: "Updated Yogurt",
       brand: null,
+      iconKey: "dairy-and-eggs-004",
     } satisfies UpdateItemInput;
 
     await service.update(baseItem.id, input);
@@ -253,6 +256,7 @@ describe("ItemsService", () => {
     expect(repository.updatedItem).toEqual({
       name: "Updated Yogurt",
       brand: null,
+      iconKey: "dairy-and-eggs-004",
     });
   });
 
