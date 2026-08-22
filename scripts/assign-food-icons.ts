@@ -52,6 +52,7 @@ try {
   let cursor: string | undefined;
   let scanned = 0;
   let updated = 0;
+  let changed = 0;
 
   while (true) {
     const batch = await pool.query<{
@@ -78,6 +79,7 @@ try {
     const changes = assignments.filter(
       (item) => item.iconKey !== item.currentIconKey,
     );
+    changed += changes.length;
 
     if (!dryRun && changes.length > 0) {
       const result = await pool.query(
@@ -96,7 +98,9 @@ try {
 
     scanned += batch.rows.length;
     cursor = batch.rows.at(-1)?.id;
-    console.log(`Scanned ${scanned}${dryRun ? "" : `; updated ${updated}`}`);
+    console.log(
+      `Scanned ${scanned}; ${dryRun ? `would update ${changed}` : `updated ${updated}`}`,
+    );
   }
 
   console.table(
@@ -106,7 +110,7 @@ try {
   );
   console.log(
     dryRun
-      ? `Dry run finished: scanned ${scanned}; updated 0`
+      ? `Dry run finished: scanned ${scanned}; would update ${changed}`
       : `Finished: scanned ${scanned}; updated ${updated}`,
   );
 } finally {

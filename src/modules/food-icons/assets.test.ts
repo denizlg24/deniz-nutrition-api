@@ -154,6 +154,20 @@ describe("food icon rules", () => {
     expect(classifyFoodIcon(compiled, "Cheddar cheese")).toBe(
       "dairy-and-eggs-002",
     );
+    expect(classifyFoodIcon(compiled, "Whey Protein")).toBe("drinks-029");
+    expect(classifyFoodIcon(compiled, "Protein Bar")).toBe("sweets-021");
+    expect(classifyFoodIcon(compiled, "Penne Rigate")).toBe("other-021");
+    expect(classifyFoodIcon(compiled, "Granola")).toBe("other-032");
+    expect(classifyFoodIcon(compiled, "Granola Bar")).toBe("sweets-021");
+    expect(classifyFoodIcon(compiled, "Vegetable Noodles")).toBe(
+      "vegetables-047",
+    );
+    expect(classifyFoodIcon(compiled, "Coconut Oil")).toBe("other-047");
+    expect(classifyFoodIcon(compiled, "Parmigiano Reggiano")).toBe(
+      "dairy-and-eggs-002",
+    );
+    expect(classifyFoodIcon(compiled, "Kimchi")).toBe("vegetables-058");
+    expect(classifyFoodIcon(compiled, "Zalmfilet")).toBe("seafood-008");
     expect(classifyFoodIcon(compiled, "Quantum nutrient blend")).toBe(
       "other-001",
     );
