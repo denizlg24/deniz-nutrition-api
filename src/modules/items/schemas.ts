@@ -2,7 +2,11 @@ import { t, type Static } from "elysia";
 
 import { supportedLanguages } from "../../db/schema";
 
-const nutrientValue = t.Optional(t.Numeric({ minimum: 0 }));
+// Null is meaningful: it records that a nutrient was not measured, which is
+// distinct from a measured zero. Omitting the key means the same as null.
+const nutrientValue = t.Optional(
+  t.Union([t.Numeric({ minimum: 0 }), t.Null()]),
+);
 
 export const nutritionPayloadSchema = t.Object({
   servingLabel: t.String({ minLength: 1 }),
@@ -19,6 +23,12 @@ export const nutritionPayloadSchema = t.Object({
   sugar: nutrientValue,
   addedSugar: nutrientValue,
   polyols: nutrientValue,
+  starch: nutrientValue,
+  sucrose: nutrientValue,
+  glucose: nutrientValue,
+  fructose: nutrientValue,
+  lactose: nutrientValue,
+  maltose: nutrientValue,
   fat: nutrientValue,
   monoUnsaturated: nutrientValue,
   polyUnsaturated: nutrientValue,
@@ -26,6 +36,7 @@ export const nutritionPayloadSchema = t.Object({
   omega3Ala: nutrientValue,
   omega3Dha: nutrientValue,
   omega3Epa: nutrientValue,
+  omega3Dpa: nutrientValue,
   omega6: nutrientValue,
   saturated: nutrientValue,
   transFat: nutrientValue,
@@ -53,6 +64,13 @@ export const nutritionPayloadSchema = t.Object({
   e: nutrientValue,
   k: nutrientValue,
   folate: nutrientValue,
+  folateDfe: nutrientValue,
+  retinol: nutrientValue,
+  caroteneBeta: nutrientValue,
+  caroteneAlpha: nutrientValue,
+  cryptoxanthinBeta: nutrientValue,
+  lycopene: nutrientValue,
+  luteinZeaxanthin: nutrientValue,
   calcium: nutrientValue,
   copper: nutrientValue,
   iron: nutrientValue,
@@ -63,6 +81,8 @@ export const nutritionPayloadSchema = t.Object({
   selenium: nutrientValue,
   sodium: nutrientValue,
   zinc: nutrientValue,
+  ash: nutrientValue,
+  theobromine: nutrientValue,
 });
 
 export const createItemSchema = t.Object({

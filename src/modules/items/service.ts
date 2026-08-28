@@ -4,6 +4,7 @@ import type {
   NutritionData,
   SupportedLanguage,
 } from "../../db/schema";
+import { nutrientKeys, type NutrientKey } from "../../db/nutrients";
 import { ApiError } from "../../shared/errors";
 import type {
   CreateItemInput,
@@ -19,65 +20,6 @@ import type {
 
 const DEFAULT_MIN_SEARCH_SCORE = 0.1;
 
-const nutrientKeys = [
-  "calories",
-  "water",
-  "alcohol",
-  "caffeine",
-  "cholesterol",
-  "choline",
-  "carbs",
-  "fiber",
-  "sugar",
-  "addedSugar",
-  "polyols",
-  "fat",
-  "monoUnsaturated",
-  "polyUnsaturated",
-  "omega3",
-  "omega3Ala",
-  "omega3Dha",
-  "omega3Epa",
-  "omega6",
-  "saturated",
-  "transFat",
-  "protein",
-  "cysteine",
-  "histidine",
-  "isoleucine",
-  "leucine",
-  "lysine",
-  "methionine",
-  "phenylalanine",
-  "threonine",
-  "tryptophan",
-  "tyrosine",
-  "valine",
-  "a",
-  "b1",
-  "b2",
-  "b3",
-  "b5",
-  "b6",
-  "b12",
-  "c",
-  "d",
-  "e",
-  "k",
-  "folate",
-  "calcium",
-  "copper",
-  "iron",
-  "magnesium",
-  "manganese",
-  "phosphorus",
-  "potassium",
-  "selenium",
-  "sodium",
-  "zinc",
-] as const satisfies readonly (keyof NutritionPayload)[];
-
-type NutrientKey = (typeof nutrientKeys)[number];
 
 const normalizeNutrition = (
   input: NutritionPayload,
@@ -85,9 +27,9 @@ const normalizeNutrition = (
   const nutrients = nutrientKeys.reduce(
     (current, key) => ({
       ...current,
-      [key]: input[key] ?? 0,
+      [key]: input[key] ?? null,
     }),
-    {} as Record<NutrientKey, number>,
+    {} as Record<NutrientKey, number | null>,
   );
 
   return {
@@ -98,6 +40,8 @@ const normalizeNutrition = (
   };
 };
 
+// Denormalized projection used by search results. nutrition_data keeps the
+// null, so an unmeasured macro reads as 0 here and as "unknown" there.
 const deriveItemNutritionSummary = (
   input: NutritionPayload,
 ): ItemSummaryInput => ({

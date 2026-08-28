@@ -50,6 +50,20 @@
       "when": 1787411652669,
       "tag": "0006_faulty_greymalkin",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787918655586,
+      "tag": "0007_icy_blindfold",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1787937565998,
+      "tag": "0008_handy_iron_fist",
+      "breakpoints": true
     }
   ]
 }

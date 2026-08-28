@@ -9,6 +9,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
 import { items, nutritionData, type NewItem, type NewNutritionData } from "../src/db/schema";
+import { getTableColumns } from "drizzle-orm";
+
+import { nutrientKeys, type NutrientKey } from "../src/db/nutrients";
+import { basisFactor, basisSuffix, chooseBasis, type MacroPanel } from "./off/basis";
+import { shouldQuarantine, validateNutrition } from "../src/db/validation";
 
 interface ImportArgs {
   file: string;
@@ -56,71 +61,15 @@ interface OFFProduct {
   nutriments?: OFFNutriments;
 }
 
-type NutritionValueField = keyof typeof defaultNutritionValues;
+type NutritionValueField = NutrientKey;
 const MAX_NUMERIC_12_3_EXCLUSIVE = 1_000_000_000;
 const DEFAULT_MIN_NUTRITION_COMPLETENESS = 0.5;
 const KJ_PER_KCAL = 4.184;
 
-const defaultNutritionValues = {
-  calories: 0,
-  water: 0,
-  alcohol: 0,
-  caffeine: 0,
-  cholesterol: 0,
-  choline: 0,
-  carbs: 0,
-  fiber: 0,
-  sugar: 0,
-  addedSugar: 0,
-  polyols: 0,
-  fat: 0,
-  monoUnsaturated: 0,
-  polyUnsaturated: 0,
-  omega3: 0,
-  omega3Ala: 0,
-  omega3Dha: 0,
-  omega3Epa: 0,
-  omega6: 0,
-  saturated: 0,
-  transFat: 0,
-  protein: 0,
-  cysteine: 0,
-  histidine: 0,
-  isoleucine: 0,
-  leucine: 0,
-  lysine: 0,
-  methionine: 0,
-  phenylalanine: 0,
-  threonine: 0,
-  tryptophan: 0,
-  tyrosine: 0,
-  valine: 0,
-  a: 0,
-  b1: 0,
-  b2: 0,
-  b3: 0,
-  b5: 0,
-  b6: 0,
-  b12: 0,
-  c: 0,
-  d: 0,
-  e: 0,
-  k: 0,
-  folate: 0,
-  calcium: 0,
-  copper: 0,
-  iron: 0,
-  magnesium: 0,
-  manganese: 0,
-  phosphorus: 0,
-  potassium: 0,
-  selenium: 0,
-  sodium: 0,
-  zinc: 0,
-} as const satisfies Omit<
-  NewNutritionData,
-  "itemId" | "servingLabel" | "servingQnty" | "servingUnit"
->;
+/** Every row is stored per 100 g/ml, matching the USDA import. */
+const BASIS_QUANTITY = 100;
+const BASIS_UNIT = "g";
+const BASIS_LABEL = "100 g";
 
 const nutrientColumns = {
   "energy-kcal_100g": { field: "calories", multiplier: 1 },
@@ -280,22 +229,6 @@ const parseNumber = (value: unknown): number | undefined => {
   return Number.isFinite(parsed) ? parsed : undefined;
 };
 
-const servingKeyFor = (key: string) => key.replace(/_100g$/, "_serving");
-
-const readNutrientValue = (
-  nutriments: OFFNutriments,
-  key: string,
-  servingScale: number,
-) => {
-  const servingValue = parseNumber(nutriments[servingKeyFor(key)]);
-  if (servingValue !== undefined) return servingValue;
-
-  const per100gValue = parseNumber(nutriments[key]);
-  if (per100gValue !== undefined) return per100gValue * servingScale;
-
-  return undefined;
-};
-
 const calculateCompleteness = (matchedFields: Set<NutritionValueField>) => {
   const matches = completenessFields.filter((field) => matchedFields.has(field)).length;
   return roundAmount(matches / completenessFields.length);
@@ -308,12 +241,15 @@ const parseServing = (product: OFFProduct) => {
   if (servingQuantity !== undefined) {
     const rawUnit = product.serving_quantity_unit?.trim();
     const unit = rawUnit || servingSize?.replace(String(servingQuantity), "").trim() || "g";
+    // OpenFoodFacts serving sizes carry float artifacts ("28.000000000000004g").
+    // Rebuild the label from the rounded quantity when the raw string has one.
+    const rounded = Math.round(servingQuantity * 100) / 100;
+    const label =
+      servingSize && !/\d\.\d{4,}/.test(servingSize)
+        ? servingSize
+        : `${rounded} ${unit}`;
 
-    return {
-      quantity: servingQuantity,
-      unit,
-      label: servingSize || `${servingQuantity} ${unit}`,
-    };
+    return { quantity: servingQuantity, unit, label };
   }
 
   return {
@@ -339,53 +275,85 @@ const mapProduct = (
   if (!nutriments) return undefined;
 
   const serving = parseServing(product);
-  const servingScale =
-    serving.unit.toLowerCase().startsWith("g") ||
-    serving.unit.toLowerCase().startsWith("ml")
-      ? serving.quantity / 100
-      : 1;
+  const declaredServing = parseNumber(product.serving_quantity);
+
+  const panelFor = (suffix: "_100g" | "_serving"): MacroPanel => ({
+    calories: parseNumber(nutriments[`energy-kcal${suffix}`]),
+    protein: parseNumber(nutriments[`proteins${suffix}`]),
+    carbs: parseNumber(nutriments[`carbohydrates${suffix}`]),
+    fat: parseNumber(nutriments[`fat${suffix}`]),
+  });
+
+  const basis = chooseBasis(
+    panelFor("_100g"),
+    panelFor("_serving"),
+    declaredServing,
+  );
+  const suffix = basisSuffix(basis);
+  const factor = basisFactor(basis, declaredServing);
 
   const nutrition: Omit<NewNutritionData, "itemId"> = {
-    ...defaultNutritionValues,
-    servingLabel: serving.label,
-    servingQnty: serving.quantity,
-    servingUnit: serving.unit,
+    ...(Object.fromEntries(nutrientKeys.map((key) => [key, null])) as Record<
+      NutritionValueField,
+      null
+    >),
+    // Everything is stored per 100 g/ml; the pack serving is kept separately.
+    servingLabel: BASIS_LABEL,
+    servingQnty: BASIS_QUANTITY,
+    servingUnit: BASIS_UNIT,
+    packageServingLabel: serving.label,
+    packageServingQnty: declaredServing ?? null,
+    packageServingUnit: declaredServing === undefined ? null : serving.unit,
   };
   const matchedFields = new Set<NutritionValueField>();
 
   for (const [key, config] of nutrientColumnEntries) {
-    const value = readNutrientValue(nutriments, key, servingScale);
+    const sourceKey = key.replace(/_100g$/, suffix);
+    const value = parseNumber(nutriments[sourceKey]);
     if (value === undefined) continue;
     // Don't overwrite a field that was already set by a higher-priority key
-    if (nutrition[config.field] !== 0) continue;
+    if (nutrition[config.field] !== null) continue;
 
     nutrition[config.field] = normalizeDbAmount(
-      value * config.multiplier,
+      value * config.multiplier * factor,
     );
     matchedFields.add(config.field);
   }
 
-  if (nutrition.calories === 0) {
-    const energyKj = readNutrientValue(nutriments, "energy-kj_100g", servingScale);
+  if (nutrition.calories === null) {
+    const energyKj = parseNumber(nutriments[`energy-kj${suffix}`]);
     if (energyKj !== undefined) {
-      nutrition.calories = normalizeDbAmount(energyKj / KJ_PER_KCAL);
+      nutrition.calories = normalizeDbAmount((energyKj / KJ_PER_KCAL) * factor);
       matchedFields.add("calories");
     }
   }
 
-  nutrition.omega3 = normalizeDbAmount(
-    nutrition.omega3 ||
-      (nutrition.omega3Ala ?? 0) +
-        (nutrition.omega3Dha ?? 0) +
-        (nutrition.omega3Epa ?? 0),
-  );
+  if (nutrition.omega3 === null) {
+    const parts = [
+      nutrition.omega3Ala,
+      nutrition.omega3Dha,
+      nutrition.omega3Epa,
+    ].filter((part): part is number => part !== null && part !== undefined);
 
-  if (nutrition.omega3 > 0) {
+    if (parts.length > 0) {
+      nutrition.omega3 = normalizeDbAmount(
+        parts.reduce((total, part) => total + part, 0),
+      );
+    }
+  }
+
+  if (nutrition.omega3 !== null) {
     matchedFields.add("omega3");
   }
 
   const nutritionCompleteness = calculateCompleteness(matchedFields);
   if (nutritionCompleteness < minCompleteness) return undefined;
+
+  const flags = validateNutrition({
+    ...nutrition,
+    basisQuantity: BASIS_QUANTITY,
+    name,
+  });
 
   return {
     item: {
@@ -395,11 +363,16 @@ const mapProduct = (
         product.brands?.trim() ||
         product.brand_owner?.trim() ||
         null,
+      source: "openfoodfacts",
+      sourceId: barcode,
+      qualityFlags: flags,
+      quarantined: shouldQuarantine(flags),
       servingLabel: nutrition.servingLabel,
-      caloriesPerServing: nutrition.calories,
-      proteinPerServing: nutrition.protein,
-      carbsPerServing: nutrition.carbs,
-      fatPerServing: nutrition.fat,
+      // Denormalized display projection; nutrition_data keeps the honest nulls.
+      caloriesPerServing: nutrition.calories ?? 0,
+      proteinPerServing: nutrition.protein ?? 0,
+      carbsPerServing: nutrition.carbs ?? 0,
+      fatPerServing: nutrition.fat ?? 0,
     },
     nutrition,
     nutritionCompleteness,
@@ -417,7 +390,7 @@ const normalizeDbAmount = (value: number) => {
     Math.abs(rounded) >= MAX_NUMERIC_12_3_EXCLUSIVE ||
     rounded < 0
   ) {
-    return 0;
+    return null;
   }
 
   return rounded;
@@ -434,58 +407,87 @@ const describeError = (error: unknown): string => {
   return error.message;
 };
 
+/**
+ * Upserts a whole batch in two statements instead of a transaction per product.
+ * At ~3.4M products a per-row round trip to a remote database would take days;
+ * batching brings it down to hours.
+ *
+ * icon_key is deliberately absent from both the insert column list and the
+ * conflict SET, so a re-import never clobbers an icon that was already assigned.
+ */
 const importBatch = async (
   database: ReturnType<typeof drizzle>,
   batch: ImportableFood[],
 ) => {
-  let upserted = 0;
-  let failed = 0;
+  if (batch.length === 0) return { upserted: 0, failed: 0 };
 
-  for (const entry of batch) {
-    try {
-      await database.transaction(async (transaction) => {
-        const now = new Date();
-        const [item] = await transaction
-          .insert(items)
-          .values(entry.item)
-          .onConflictDoUpdate({
-            target: items.barcode,
-            set: {
-              ...entry.item,
-              updatedAt: now,
-            },
-          })
-          .returning({ id: items.id });
+  const now = new Date();
 
-        if (!item) {
-          throw new Error("Failed to upsert item");
-        }
+  try {
+    const itemRows = batch.map((entry) => ({ ...entry.item, updatedAt: now }));
 
-        await transaction
-          .insert(nutritionData)
-          .values({
-            ...entry.nutrition,
-            itemId: item.id,
-          })
-          .onConflictDoUpdate({
-            target: nutritionData.itemId,
-            set: {
-              ...entry.nutrition,
-              updatedAt: now,
-            },
-          });
+    const inserted = await database
+      .insert(items)
+      .values(itemRows)
+      .onConflictDoUpdate({
+        target: items.barcode,
+        set: {
+          name: sql`excluded.name`,
+          brand: sql`excluded.brand`,
+          source: sql`excluded.source`,
+          sourceId: sql`excluded.source_id`,
+          qualityFlags: sql`excluded.quality_flags`,
+          quarantined: sql`excluded.quarantined`,
+          servingLabel: sql`excluded.serving_label`,
+          caloriesPerServing: sql`excluded.calories_per_serving`,
+          proteinPerServing: sql`excluded.protein_per_serving`,
+          carbsPerServing: sql`excluded.carbs_per_serving`,
+          fatPerServing: sql`excluded.fat_per_serving`,
+          updatedAt: now,
+        },
+      })
+      .returning({ id: items.id, barcode: items.barcode });
 
-        upserted += 1;
-      });
-    } catch (error) {
-      failed += 1;
-      console.warn(
-        `Skipping barcode=${entry.item.barcode}: ${describeError(error)}`,
-      );
+    const idByBarcode = new Map(inserted.map((row) => [row.barcode, row.id]));
+
+    const nutritionRows = batch
+      .map((entry) => {
+        const itemId = idByBarcode.get(entry.item.barcode);
+        return itemId
+          ? { ...entry.nutrition, itemId, updatedAt: now }
+          : undefined;
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== undefined);
+
+    if (nutritionRows.length > 0) {
+      const nutritionSet = Object.fromEntries([
+        ...nutrientKeys.map((key) => [
+          key,
+          sql.raw(`excluded."${getTableColumns(nutritionData)[key].name}"`),
+        ]),
+        ["servingLabel", sql`excluded.serving_label`],
+        ["servingQnty", sql`excluded.serving_qnty`],
+        ["servingUnit", sql`excluded.serving_unit`],
+        ["packageServingLabel", sql`excluded.package_serving_label`],
+        ["packageServingQnty", sql`excluded.package_serving_qnty`],
+        ["packageServingUnit", sql`excluded.package_serving_unit`],
+        ["updatedAt", now],
+      ]);
+
+      await database
+        .insert(nutritionData)
+        .values(nutritionRows)
+        .onConflictDoUpdate({
+          target: nutritionData.itemId,
+          set: nutritionSet,
+        });
     }
-  }
 
-  return { upserted, failed };
+    return { upserted: nutritionRows.length, failed: batch.length - nutritionRows.length };
+  } catch (error) {
+    console.warn(`Batch of ${batch.length} failed: ${describeError(error)}`);
+    return { upserted: 0, failed: batch.length };
+  }
 };
 
 const replaceBatchEntry = (batch: ImportableFood[], entry: ImportableFood) => {

@@ -1,5 +1,7 @@
 import {
+  boolean,
   index,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -22,16 +24,31 @@ export type SupportedLanguage = (typeof supportedLanguages)[number];
 
 export const defaultFoodIconKey = "other-001";
 
+export const itemSources = [
+  "usda_foundation",
+  "usda_sr_legacy",
+  "openfoodfacts",
+  "user",
+  "unknown",
+] as const;
+
+export type ItemSource = (typeof itemSources)[number];
+
+export const unknownSource = "unknown" satisfies ItemSource;
+
+/** Per-nutrient record of which source supplied the stored value. */
+export type NutrientProvenance = Record<string, ItemSource>;
+
 const tsvector = customType<{ data: string; driverData: string }>({
   dataType() {
     return "tsvector";
   },
 });
 
+// Nullable on purpose: null means "not measured by the source", which is a
+// different fact from a measured zero. Never coerce one into the other.
 const nutrient = (name: string) =>
-  numeric(name, { precision: 12, scale: 3, mode: "number" })
-    .notNull()
-    .default(0);
+  numeric(name, { precision: 12, scale: 3, mode: "number" });
 
 const requiredAmount = (name: string) =>
   numeric(name, { precision: 12, scale: 3, mode: "number" }).notNull();
@@ -64,6 +81,14 @@ export const items = pgTable(
       .notNull()
       .default(defaultFoodIconKey)
       .references(() => foodIcons.key),
+    source: text("source").notNull().default(unknownSource),
+    sourceId: text("source_id"),
+    ndbNumber: text("ndb_number"),
+    qualityFlags: text("quality_flags")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    quarantined: boolean("quarantined").notNull().default(false),
     servingLabel: text("serving_label").notNull(),
     caloriesPerServing: requiredAmount("calories_per_serving").default(0),
     proteinPerServing: requiredAmount("protein_per_serving").default(0),
@@ -102,6 +127,11 @@ export const items = pgTable(
   },
   (table) => [
     uniqueIndex("items_barcode_idx").on(table.barcode),
+    index("items_source_idx").on(table.source),
+    index("items_ndb_number_idx").on(table.ndbNumber),
+    index("items_quarantined_idx")
+      .on(table.quarantined)
+      .where(sql`${table.quarantined} = false`),
     index("items_search_vector_english_idx").using(
       "gin",
       table.searchVectorEnglish,
@@ -143,9 +173,20 @@ export const nutritionData = pgTable(
     itemId: uuid("item_id")
       .notNull()
       .references(() => items.id, { onDelete: "cascade" }),
+    // Nutrient amounts are always stored per 100 g/ml so rows from different
+    // sources are directly comparable. The pack serving a product declares is
+    // kept alongside rather than used as the basis, because a sixth of
+    // OpenFoodFacts products mislabel which basis their numbers are on.
     servingLabel: text("serving_label").notNull(),
     servingQnty: requiredAmount("serving_qnty"),
     servingUnit: text("serving_unit").notNull(),
+    packageServingLabel: text("package_serving_label"),
+    packageServingQnty: numeric("package_serving_qnty", {
+      precision: 12,
+      scale: 3,
+      mode: "number",
+    }),
+    packageServingUnit: text("package_serving_unit"),
     calories: nutrient("calories"),
     water: nutrient("water"),
     alcohol: nutrient("alcohol"),
@@ -157,6 +198,12 @@ export const nutritionData = pgTable(
     sugar: nutrient("sugar"),
     addedSugar: nutrient("added_sugar"),
     polyols: nutrient("polyols"),
+    starch: nutrient("starch"),
+    sucrose: nutrient("sucrose"),
+    glucose: nutrient("glucose"),
+    fructose: nutrient("fructose"),
+    lactose: nutrient("lactose"),
+    maltose: nutrient("maltose"),
     fat: nutrient("fat"),
     monoUnsaturated: nutrient("mono_unsaturated"),
     polyUnsaturated: nutrient("poly_unsaturated"),
@@ -164,6 +211,7 @@ export const nutritionData = pgTable(
     omega3Ala: nutrient("omega_3_ala"),
     omega3Dha: nutrient("omega_3_dha"),
     omega3Epa: nutrient("omega_3_epa"),
+    omega3Dpa: nutrient("omega_3_dpa"),
     omega6: nutrient("omega_6"),
     saturated: nutrient("saturated"),
     transFat: nutrient("trans_fat"),
@@ -191,6 +239,13 @@ export const nutritionData = pgTable(
     e: nutrient("e"),
     k: nutrient("k"),
     folate: nutrient("folate"),
+    folateDfe: nutrient("folate_dfe"),
+    retinol: nutrient("retinol"),
+    caroteneBeta: nutrient("carotene_beta"),
+    caroteneAlpha: nutrient("carotene_alpha"),
+    cryptoxanthinBeta: nutrient("cryptoxanthin_beta"),
+    lycopene: nutrient("lycopene"),
+    luteinZeaxanthin: nutrient("lutein_zeaxanthin"),
     calcium: nutrient("calcium"),
     copper: nutrient("copper"),
     iron: nutrient("iron"),
@@ -201,6 +256,9 @@ export const nutritionData = pgTable(
     selenium: nutrient("selenium"),
     sodium: nutrient("sodium"),
     zinc: nutrient("zinc"),
+    ash: nutrient("ash"),
+    theobromine: nutrient("theobromine"),
+    provenance: jsonb("provenance").$type<NutrientProvenance>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

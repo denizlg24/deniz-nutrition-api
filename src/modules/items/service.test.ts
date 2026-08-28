@@ -225,8 +225,9 @@ describe("ItemsService", () => {
       carbs: 3.6,
       fat: 0.4,
       sugar: 3.2,
-      water: 0,
-      sodium: 0,
+      // Nutrients the caller omitted stay null: not measured is not zero.
+      water: null,
+      sodium: null,
     });
   });
 
