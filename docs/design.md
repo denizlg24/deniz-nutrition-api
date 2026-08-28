@@ -26,15 +26,20 @@ The lightweight, searchable representation of a food product.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID / serial | Primary key |
-| `barcode` | text | Primary key |
+| `barcode` | text | Unique. `usda:{ndbNumber}` for USDA foods |
 | `name` | text | Product name |
 | `brand` | text | Optional |
 | `icon_key` | text | Foreign key → `food_icons.key`; defaults to `other-001` |
+| `source` | text | `usda_foundation`, `usda_sr_legacy`, `openfoodfacts`, `user`, `unknown` |
+| `source_id` | text | fdcId, OpenFoodFacts code, or barcode |
+| `ndb_number` | text | USDA identity; the Foundation ↔ SR Legacy join key |
+| `quality_flags` | text[] | Validation failures found for this row |
+| `quarantined` | boolean | Excluded from search; still readable by id |
 | `serving_label` | text | Human-readable serving description (e.g. "1 cup") |
-| `calories_per_serving` | numeric | |
-| `protein_per_serving` | numeric | |
-| `carbs_per_serving` | numeric | |
-| `fat_per_serving` | numeric | |
+| `calories_per_serving` | numeric | Display projection; falls back to 0 |
+| `protein_per_serving` | numeric | Display projection; falls back to 0 |
+| `carbs_per_serving` | numeric | Display projection; falls back to 0 |
+| `fat_per_serving` | numeric | Display projection; falls back to 0 |
 
 ---
 
@@ -55,14 +60,27 @@ Stores each reusable image once. Item rows reference the asset by key rather tha
 
 The full, detailed nutrition breakdown linked to an item.
 
+Nutrient amounts are stored **per 100 g/ml** for every source, so rows are
+directly comparable. The serving a product declares is kept in the
+`package_serving_*` columns rather than used as the basis, because OpenFoodFacts
+mislabels which basis its numbers are on for about a sixth of products.
+
+Every nutrient column is **nullable**. `null` means the source did not measure the
+nutrient; `0` means it measured zero. The two are never collapsed. `provenance`
+is a JSON map of nutrient name to the source that supplied that value, so a
+merged food records per nutrient where each number came from.
+
 #### General
 
 | Column | Notes |
 |---|---|
 | `item_id` | Foreign key → `item.id` |
-| `serving_label` | Human-readable label |
-| `serving_qnty` | Numeric quantity |
-| `serving_unit` | e.g. `g`, `ml`, `oz` |
+| `serving_label` | Always `100 g`; the basis every nutrient is stored on |
+| `serving_qnty` | Always `100` |
+| `serving_unit` | `g` |
+| `package_serving_label` | The serving the product declares, e.g. `28 g` |
+| `package_serving_qnty` | Declared serving quantity, nullable |
+| `package_serving_unit` | Declared serving unit, nullable |
 | `calories` | |
 | `water` | |
 | `alcohol` | |
@@ -79,6 +97,12 @@ The full, detailed nutrition breakdown linked to an item.
 | `sugar` |
 | `added_sugar` |
 | `polyols` |
+| `starch` |
+| `sucrose` |
+| `glucose` |
+| `fructose` |
+| `lactose` |
+| `maltose` |
 
 #### Fats
 
@@ -91,6 +115,7 @@ The full, detailed nutrition breakdown linked to an item.
 | `omega_3_ala` |
 | `omega_3_dha` |
 | `omega_3_epa` |
+| `omega_3_dpa` |
 | `omega_6` |
 | `saturated` |
 | `trans_fat` |
@@ -127,7 +152,14 @@ The full, detailed nutrition breakdown linked to an item.
 | `d` | Vitamin D |
 | `e` | Vitamin E |
 | `k` | Vitamin K |
-| `folate` | Folate / B9 |
+| `folate` | Folate / B9, total |
+| `folate_dfe` | Folate, dietary folate equivalents |
+| `retinol` | Preformed vitamin A |
+| `carotene_beta` | Beta-carotene |
+| `carotene_alpha` | Alpha-carotene |
+| `cryptoxanthin_beta` | Beta-cryptoxanthin |
+| `lycopene` | Lycopene |
+| `lutein_zeaxanthin` | Lutein + zeaxanthin |
 
 #### Minerals
 
@@ -143,6 +175,14 @@ The full, detailed nutrition breakdown linked to an item.
 | `selenium` |
 | `sodium` |
 | `zinc` |
+
+#### Other
+
+| Column | Notes |
+|---|---|
+| `ash` | Mineral residue; used by the mass-balance check |
+| `theobromine` | |
+| `provenance` | JSON map of nutrient → source that supplied the value |
 
 ---
 

@@ -8,14 +8,17 @@
     "api-key:generate": "bun run scripts/generate-api-key.ts",
     "import:openfoodfacts": "bun run scripts/import-openfoodfacts.ts",
     "import:usda": "bun run scripts/import-usda.ts",
-    "import:usda:legacy": "bun run scripts/import-usda.ts -- --source legacy",
     "icons:process": "bun run scripts/process-food-icons.ts",
     "icons:import": "bun run scripts/import-food-icons.ts",
     "icons:assign": "bun run scripts/assign-food-icons.ts",
     "start": "bun run src/index.ts",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:backup": "bun run scripts/backup-db.ts",
+    "quality:audit": "bun run scripts/audit-food-quality.ts",
+    "icons:assign:llm": "bun run scripts/assign-food-icons-llm.ts",
+    "search:sync": "bun run scripts/sync-meilisearch.ts"
   },
   "dependencies": {
     "@elysia/openapi": "^1.4.15",

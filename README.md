@@ -135,11 +135,14 @@ bun run db:migrate
 bun run dev            # Start API in watch mode
 bun run api-key:generate -- --name local-client # Create an API key
 bun run import:openfoodfacts # Import OpenFoodFacts TSV export
-bun run import:usda    # Import USDA FoodData Central JSON files
-bun run import:usda:legacy # Import USDA SR Legacy JSON data
+bun run import:usda    # Rebuild common foods from Foundation + SR Legacy
+bun run quality:audit -- --dry-run # Score every row against the validation gates
+bun run search:sync -- --recreate  # Reindex Meilisearch from PostgreSQL
+bun run db:backup      # Dump every table to backups/<timestamp>/
 bun run icons:process -- crop # Crop screenshot icon grids
 bun run icons:import    # Store each processed icon once in PostgreSQL
 bun run icons:assign -- --dry-run # Preview regex icon assignment
+bun run icons:assign:llm -- --dry-run # Preview LLM icon assignment for the leftovers
 bun run start          # Start API
 bun run typecheck      # Type-check the project
 bun run test           # Run unit tests
@@ -165,51 +168,109 @@ authorization: Bearer dnut_...
 
 Valid, non-revoked keys bypass Redis rate limits. Invalid or missing keys continue through normal rate limiting.
 
+## Data Quality Model
+
+Nutrient columns on `nutrition_data` are nullable. A `null` means the source did
+not measure that nutrient; a `0` means it measured zero. These are different
+facts and are never collapsed into one another. The denormalized
+`*_per_serving` columns on `items` are a display projection for search results
+and fall back to `0`; `GET /items/{id}/nutrition` is the authoritative view.
+
+Each item records where it came from:
+
+| Column | Notes |
+|---|---|
+| `source` | `usda_foundation`, `usda_sr_legacy`, `openfoodfacts`, `user`, `unknown` |
+| `source_id` | fdcId, OpenFoodFacts code, or barcode |
+| `ndb_number` | USDA identity, and the join key between Foundation and SR Legacy |
+| `quality_flags` | Validation failures found for the row |
+| `quarantined` | Excluded from search; still readable by id |
+
+`nutrition_data.provenance` is a JSON map of nutrient to the source that
+supplied that particular value, so a merged food records that (for example) its
+calcium came from Foundation and its selenium from SR Legacy.
+
+### Validation gates
+
+`bun run quality:audit` scores every row against arithmetic that no real food can
+violate, writes `quality_flags`, and sets `quarantined`:
+
+- energy above 902 kcal per 100 g, and nutrients past physiological ceilings
+  (skipped below a 5 g basis, where a supplement legitimately exceeds them)
+- protein + fat + carbs + water + ash + alcohol exceeding the serving basis
+- Atwater energy disagreeing with the macros by more than 30%
+- containment breaches: sugar over carbs, added sugar over sugar, fatty acid
+  fractions over total fat, omega-3 fractions over total omega-3
+- rows with no energy or no macros at all
+- USDA dry-matter entries, detected from a "(0% moisture)" name
+
+```bash
+bun run quality:audit -- --dry-run
+bun run quality:audit -- --source openfoodfacts
+bun run quality:audit -- --flag nutrient_over_ceiling  # reapply a changed rule
+```
+
+Quarantined rows stay in the database and remain reachable by id; they are
+excluded from the search index by `bun run search:sync`.
+
 ## USDA Import
 
-The importer reads the USDA FoodData Central JSON files under `data/` without loading the full branded dataset into memory. It inserts by barcode when one exists and otherwise uses a stable synthetic barcode in the form `usda:{source}:{fdcId}`. Existing barcodes are skipped so earlier source data is not overwritten.
+`bun run import:usda` rebuilds the common-foods catalog from Foundation and SR
+Legacy. Both datasets publish per-100 g amounts, so every row is stored on a
+100 g basis rather than trusting a household serving label.
 
-Import a bounded branded slice:
-
-```bash
-bun run import:usda -- --source branded --start 0 --limit 10000
-```
-
-Resume from the latest checkpoint:
-
-```bash
-bun run import:usda -- --source branded --resume
-```
-
-Import the smaller foundation dataset:
+Foundation and SR Legacy overlap on `ndbNumber`. The importer merges those pairs
+**per nutrient**: the lab-analyzed Foundation reading wins where it exists, and
+SR Legacy fills everything Foundation did not measure. That keeps a sparse
+Foundation entry from discarding SR Legacy's complete micronutrient panel for
+the same food.
 
 ```bash
-bun run import:usda -- --source foundation
+bun run import:usda -- --dry-run   # merge report, no writes
+bun run import:usda                # replaces every usda_* row
 ```
 
-Import the SR Legacy dataset:
+The import is a full replacement: it deletes rows whose source is `usda_foundation`
+or `usda_sr_legacy` and reinserts from the source files. Rows from OpenFoodFacts
+and user contributions are untouched. Barcodes are `usda:{ndbNumber}`.
 
-```bash
-bun run import:usda:legacy
-```
-
-Useful options:
-
-```bash
---source foundation|branded|legacy|all
---start 50000
---limit 10000
---batch-size 500
---resume
---checkpoint .import-state/usda-import-checkpoint.json
---dry-run
-```
-
-The default checkpoint path is `.import-state/usda-import-checkpoint.json`, which is ignored by Git.
+Nutrient readings are unit-checked against `nutrient.unitName` rather than
+assumed, and a reading that cannot be converted into the column's unit is
+dropped instead of written at the wrong magnitude.
 
 ## OpenFoodFacts Import
 
-The OpenFoodFacts importer reads `data/en.openfoodfacts.org.products.csv.gz` as a streaming gzipped TSV file. It inserts by product barcode, skips existing barcodes, maps available `*_100g` nutrition columns into the same item and nutrition tables, and scales values to the serving quantity when OpenFoodFacts provides one.
+The OpenFoodFacts importer streams `data/openfoodfacts-products.jsonl` (81 GB,
+~4.7M products) and upserts by product barcode. Values are stored **per 100 g/ml**,
+matching the USDA import, so rows from either source are directly comparable.
+
+### Choosing the nutrition basis
+
+OpenFoodFacts derives `*_100g` from `*_serving` when a contributor supplies only a
+serving panel. When that contributor actually typed per-100 g numbers into the
+serving fields, the derived `*_100g` is inflated by 100/serving — almonds arrive as
+2280 kcal with 191 g of fat. Measured across a 120k-product sample, **16.2% of
+products carrying energy data are affected**.
+
+The importer therefore picks the basis by physical coherence rather than by field
+name. A panel is accepted as per-100 g when its macros fit in 100 g, its energy is
+under 902 kcal, and Atwater agrees with the stated calories:
+
+1. `*_100g` if that panel is coherent
+2. otherwise `*_serving` read as per-100 g — but only when a `*_100g` panel exists
+   and is impossible, which is what proves the derivation was corrupt
+3. otherwise `*_serving` scaled up by 100/serving
+4. otherwise `*_100g` as-is, left for the quality gates to flag
+
+Step 2 is deliberately narrow: without an impossible `*_100g` panel, a genuine 30 g
+serving panel can look plausible as 100 g, and reinterpreting it would understate
+the food threefold.
+
+The product's declared serving is preserved in `package_serving_label`,
+`package_serving_qnty` and `package_serving_unit` rather than used as the basis.
+
+Batches upsert in two statements per 500 rows. `icon_key` is excluded from the
+conflict clause so a re-import never clears assigned icons.
 
 Import a bounded slice:
 
@@ -226,7 +287,7 @@ bun run import:openfoodfacts -- --resume
 Useful options:
 
 ```bash
---file data/en.openfoodfacts.org.products.csv.gz
+--file data/openfoodfacts-products.jsonl
 --start 50000
 --limit 10000
 --batch-size 500
@@ -236,6 +297,58 @@ Useful options:
 ```
 
 The default checkpoint path is `.import-state/openfoodfacts-import-checkpoint.json`, which is ignored by Git.
+
+## Search Index
+
+PostgreSQL is the source of truth; Meilisearch only ranks. After any import or
+quality audit the index must be resynced or search will return stale ids:
+### Relevance
+
+Two document fields exist purely for ranking:
+
+- **`searchName`** — for USDA rows, the comma-inverted description flattened and
+  followed by its un-inverted short form, so `Rice, white, long grain` indexes as
+  `Rice white long grain ... white Rice` and matches either phrasing. Non-USDA
+  rows use the name unchanged. Both orders live in one attribute deliberately: a
+  separate lower-ranked field loses to a branded product matching in `name`.
+- **`sourceRank`** — 4 Foundation, 3 SR Legacy, 2 user, 1 OpenFoodFacts.
+
+The ranking rules place `sourceRank:desc` between `wordPosition` and `exactness`.
+Without it the 7,965 USDA foods returned **zero hits in the top 100** for
+"chicken breast", "white rice", "olive oil", "banana" or "cheddar" — buried under
+a million branded products. Placing it earlier (before `attributeRank`) was tried
+and over-corrected: "coca cola" returned a POWERADE entry and "banana" returned
+banana peppers.
+
+At the current placement, brand queries resolve to products and most whole-food
+queries resolve to USDA. Queries where a branded product carries the exact
+generic name ("Olive oil", "Cheddar", "Almonds") still return that product,
+because an exact full-name match wins before `sourceRank` applies. Moving the
+rule earlier trades those back against brand queries; it is a product decision,
+not a correctness one.
+
+### Another writer
+
+A separate process also writes to this index in 100-document batches, adding the
+raw snake_case columns (`search_vector_*`, `created_at`, `ndb_number`). It is not
+in this repository. Document updates merge by primary key, so `searchName` and
+`sourceRank` survive it — but if that process ever switches to full replacement
+it will strip them and relevance will silently regress.
+
+
+```bash
+bun run search:sync -- --dry-run
+bun run search:sync -- --recreate   # drops stale documents first
+```
+
+This needs `MEILISEARCH_API_KEY` to hold a key with **write** scope on the index.
+A search-only key returns 403.
+
+## Backups
+
+`bun run db:backup` writes every table to `backups/<timestamp>/*.jsonl.gz` using
+only the `pg` driver, so it needs no `pg_dump` on the host. Run it before any
+destructive import.
 
 ## Food Icons
 
