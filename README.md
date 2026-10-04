@@ -1,3 +1,5 @@
+> **Archived.** This API now lives in the [denizlg24.com monorepo](https://github.com/denizlg24/denizlg24.com/tree/main/apps/nutrition) at `apps/nutrition`, deployed by Forge. This repository is kept for history only.
+
 # Deniz Nutrition API
 
 Type-safe nutrition data API built with Bun, Elysia, Drizzle ORM, PostgreSQL, Meilisearch, and Redis-backed rate limiting.
